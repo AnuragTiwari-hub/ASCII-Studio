@@ -1,0 +1,9 @@
+{
+  "name": "ASCII Studio",
+  "short_name": "ASCII Studio",
+  "description": "Real-time video & webcam to ASCII art converter — 100% client-side.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#07090c",
+  "theme_color": "#3ddc84"
+}
