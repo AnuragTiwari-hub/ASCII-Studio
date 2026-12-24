@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Convert any video, webcam feed, or animation into real-time ASCII art right in your browser. Export as WebM video, PNG, TXT, or standalone HTML player." />
+  <title>ASCII Studio — Real-Time Video to ASCII Art</title>
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230c1410' stroke='%233ddc84' stroke-width='3'/%3E%3Ctext x='32' y='42' text-anchor='middle' font-family='monospace' font-weight='700' font-size='28' fill='%233ddc84'%3E%23%40%3C/text%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="src/css/style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-glyph" aria-hidden="true">#@</span>
+        <div>
+          <h1>ASCII Studio</h1>
+          <p class="subtitle">Real-time video &amp; webcam to ASCII art · 100% local</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <button id="shortcutsBtn" class="icon-btn" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="10" />
+            <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
+            <line x1="12" y1="17" x2="12.01" y2="17" />
+          </svg>
+        </button>
+        <button id="webcamBtn" class="btn btn-ghost" title="Toggle live webcam input">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M23 7l-7 5 7 5V7z" />
+            <rect x="1" y="5" width="15" height="14" rx="2" ry="2" />
+          </svg>
+          <span id="webcamBtnLabel">Webcam</span>
+        </button>
+        <button id="demoBtn" class="btn btn-ghost" title="Preview with built-in animated demo">
+          <span class="dot"></span> Demo
+        </button>
+        <label for="videoInput" id="uploadTrigger" class="btn btn-primary" role="button" tabindex="0">
+          Upload Video
+        </label>
+        <input id="videoInput" type="file" accept="video/*,.mkv,.mov,.avi,.webm,.mp4,.ogv,.m4v" hidden />
+      </div>
+    </header>
+
+    <main class="workspace">
+      <section class="stage-column">
+        <div id="dropZone" class="stage-frame" aria-label="ASCII video viewport">
+          <!-- Empty state -->
+          <div id="emptyState" class="empty-state">
+            <pre class="empty-art" aria-hidden="true">
+   ╔══════════════════════════════╗
+   ║   ░▒▓  DROP VIDEO HERE  ▓▒░  ║
+   ║    MP4 · WebM · MOV · OGG    ║
+   ╚══════════════════════════════╝
+            </pre>
+            <p class="empty-title">Drop any video file to turn it into ASCII art</p>
+            <p class="empty-hint">
+              Everything runs locally inside your browser — zero uploads, zero installs.
+              Try the live demo or your webcam to explore instantly.
+            </p>
+            <div class="empty-buttons">
+              <label for="videoInput" class="btn btn-primary">Choose Video File</label>
+              <button id="emptyDemoBtn" class="btn btn-secondary">Load Demo</button>
+              <button id="emptyWebcamBtn" class="btn btn-ghost">Use Webcam</button>
+            </div>
+            <div class="format-pills" aria-hidden="true">
+              <span>WebM Export</span>
+              <span>Edge ASCII</span>
+              <span>Dithering</span>
+              <span>Split Compare</span>
+            </div>
+          </div>
+
+          <!-- Render surface -->
+          <div id="canvasWrap" class="canvas-wrap hidden">
+            <div id="canvasStack" class="canvas-stack">
+              <canvas id="asciiCanvas"></canvas>
+              <canvas id="compareCanvas" class="compare-canvas hidden"></canvas>
+              <div id="splitHandle" class="split-handle hidden" role="slider" aria-label="Compare original and ASCII" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" tabindex="0">
+                <span class="split-grip" aria-hidden="true">⇄</span>
+              </div>
+            </div>
+
+            <div id="sourcePreviewWrap" class="source-pip hidden">
+              <span class="pip-label">Original</span>
+              <canvas id="pipCanvas"></canvas>
+            </div>
+
+            <div id="liveBadge" class="live-badge hidden">
+              <span class="rec-dot"></span> LIVE WEBCAM
+            </div>
+
+            <div id="exportBanner" class="export-banner hidden">
+              <span class="rec-dot"></span>
+              <span id="exportBannerText">Recording ASCII video… 0%</span>
+              <div class="export-progress-track">
+                <div id="exportProgressBar" class="export-progress-bar"></div>
+              </div>
+              <button id="cancelExportBtn" class="btn btn-danger btn-xs">Cancel</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Transport controls -->
+        <div id="transportBar" class="transport-bar disabled">
+          <div class="transport-row">
+            <button id="playPauseBtn" class="icon-btn" title="Play / Pause (Space)" aria-label="Play or pause">
+              <svg id="playIcon" viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
+                <path d="M8 5v14l11-7z" />
+              </svg>
+              <svg id="pauseIcon" viewBox="0 0 24 24" width="18" height="18" fill="currentColor" class="hidden">
+                <path d="M6 5h4v14H6zm8 0h4v14h-4z" />
+              </svg>
+            </button>
+
+            <button id="restartBtn" class="icon-btn" title="Restart video" aria-label="Restart">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+                <path d="M3 3v5h5" />
+              </svg>
+            </button>
+
+            <span id="currentTime" class="timecode">00:00</span>
+
+            <input id="seekBar" class="seek-bar" type="range" min="0" max="100" step="0.01" value="0" aria-label="Seek timeline" />
+
+            <span id="durationTime" class="timecode">00:00</span>
+
+            <button id="muteBtn" class="icon-btn" title="Mute / Unmute (M)" aria-label="Mute or unmute">
+              <svg id="volOnIcon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M11 5L6 9H2v6h4l5 4V5z" />
+                <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+              </svg>
+              <svg id="volOffIcon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="hidden">
+                <path d="M11 5L6 9H2v6h4l5 4V5z" />
+                <line x1="23" y1="9" x2="17" y2="15" />
+                <line x1="17" y1="9" x2="23" y2="15" />
+              </svg>
+            </button>
+
+            <select id="speedSelect" class="mini-select" title="Playback speed" aria-label="Playback speed">
+              <option value="0.25">0.25×</option>
+              <option value="0.5">0.5×</option>
+              <option value="1" selected>1×</option>
+              <option value="1.5">1.5×</option>
+              <option value="2">2×</option>
+            </select>
+
+            <button id="loopBtn" class="icon-btn active" title="Toggle loop" aria-label="Toggle loop">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M17 2l4 4-4 4" />
+                <path d="M3 11v-1a4 4 0 0 1 4-4h14" />
+                <path d="M7 22l-4-4 4-4" />
+                <path d="M21 13v1a4 4 0 0 1-4 4H3" />
+              </svg>
+            </button>
+
+            <button id="fullscreenBtn" class="icon-btn" title="Fullscreen (F)" aria-label="Fullscreen">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- Status & metadata bar -->
+        <div class="meta-bar">
+          <span id="fileInfo">No source loaded</span>
+          <span id="renderStats">0 × 0 chars · 0 fps</span>
+        </div>
+      </section>
+
+      <!-- Tabbed Control Panel -->
+      <aside class="controls-panel" aria-label="ASCII conversion settings">
+        <div class="tab-bar" role="tablist">
+          <button class="tab-btn active" data-tab="style" role="tab" aria-selected="true">Style</button>
+          <button class="tab-btn" data-tab="adjust" role="tab" aria-selected="false">Adjust</button>
+          <button class="tab-btn" data-tab="export" role="tab" aria-selected="false">Export</button>
+        </div>
+
+        <!-- TAB: STYLE -->
+        <div id="tab-style" class="tab-pane active" role="tabpanel">
+          <div class="panel-group">
+            <h2 class="group-title">Quick Looks</h2>
+            <div id="lookPresetGrid" class="preset-grid"></div>
+          </div>
+
+          <div class="panel-group">
+            <h2 class="group-title">Characters &amp; Color</h2>
+
+            <label class="field">
+              <span>Character Preset</span>
+              <select id="charsetPreset">
+                <option value="standard">Standard (@%#*+=-:. )</option>
+                <option value="detailed" selected>Detailed (70-char ramp)</option>
+                <option value="blocks">Blocks (█▓▒░ )</option>
+                <option value="minimal">Minimal (#+-. )</option>
+                <option value="binary">Binary (01 )</option>
+                <option value="matrix">Katakana / Matrix</option>
+                <option value="dots">Clean Dots (●◐○· )</option>
+                <option value="retro">Retro Shade (░▒▓█)</option>
+                <option value="custom">Custom…</option>
+              </select>
+            </label>
+
+            <label class="field">
+              <span>Character ramp <small>(dark → light)</small></span>
+              <input id="customChars" type="text" spellcheck="false" autocomplete="off" />
+            </label>
+
+            <label class="field">
+              <span>Color Mode</span>
+              <select id="colorMode">
+                <option value="color" selected>Original Video Color</option>
+                <option value="green">Terminal Green</option>
+                <option value="amber">Amber CRT</option>
+                <option value="cyan">Cyber Cyan</option>
+                <option value="mono">Classic Monochrome</option>
+                <option value="ink">Dark Ink (Light Paper)</option>
+                <option value="heatmap">Thermal Gradient</option>
+              </select>
+            </label>
+
+            <label class="field color-row">
+              <span>Background</span>
+              <div class="color-picker-wrap">
+                <input id="bgColorPicker" type="color" value="#07090b" />
+                <span id="bgColorHex">#07090b</span>
+              </div>
+            </label>
+          </div>
+
+          <div class="panel-group">
+            <h2 class="group-title">Effects &amp; View</h2>
+
+            <label class="field">
+              <span>Viewport Comparison</span>
+              <div class="segmented" id="viewModeGroup">
+                <button type="button" class="seg-btn active" data-view="ascii">ASCII</button>
+                <button type="button" class="seg-btn" data-view="split">Split</button>
+                <button type="button" class="seg-btn" data-view="pip">PiP</button>
+              </div>
+            </label>
+
+            <div class="toggles-grid">
+              <label class="toggle-chip">
+                <input id="invertToggle" type="checkbox" />
+                <span>Invert</span>
+              </label>
+              <label class="toggle-chip">
+                <input id="boldToggle" type="checkbox" checked />
+                <span>Bold Glyphs</span>
+              </label>
+              <label class="toggle-chip">
+                <input id="scanlinesToggle" type="checkbox" />
+                <span>Scanlines</span>
+              </label>
+              <label class="toggle-chip">
+                <input id="glowToggle" type="checkbox" />
+                <span>CRT Glow</span>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB: ADJUST -->
+        <div id="tab-adjust" class="tab-pane" role="tabpanel">
+          <div class="panel-group">
+            <h2 class="group-title">Geometry</h2>
+
+            <label class="field">
+              <div class="field-head">
+                <span>Resolution (Columns)</span>
+                <output id="colsVal">112</output>
+              </div>
+              <input id="colsSlider" type="range" min="32" max="240" step="2" value="112" />
+            </label>
+
+            <label class="field">
+              <div class="field-head">
+                <span>Font Scale</span>
+                <output id="fontVal">10px</output>
+              </div>
+              <input id="fontSlider" type="range" min="6" max="22" step="1" value="10" />
+            </label>
+
+            <label class="field">
+              <div class="field-head">
+                <span>Target FPS</span>
+                <output id="fpsVal">30</output>
+              </div>
+              <input id="fpsSlider" type="range" min="5" max="60" step="1" value="30" />
+            </label>
+          </div>
+
+          <div class="panel-group">
+            <h2 class="group-title">Tone &amp; Color</h2>
+
+            <label class="field">
+              <div class="field-head">
+                <span>Brightness</span>
+                <output id="brightnessVal">0</output>
+              </div>
+              <input id="brightnessSlider" type="range" min="-100" max="100" step="1" value="0" />
+            </label>
+
+            <label class="field">
+              <div class="field-head">
+                <span>Contrast</span>
+                <output id="contrastVal">1.15</output>
+              </div>
+              <input id="contrastSlider" type="range" min="0.4" max="3" step="0.05" value="1.15" />
+            </label>
+
+            <label class="field">
+              <div class="field-head">
+                <span>Gamma</span>
+                <output id="gammaVal">1.00</output>
+              </div>
+              <input id="gammaSlider" type="range" min="0.4" max="2.4" step="0.05" value="1.0" />
+            </label>
+
+            <label class="field">
+              <div class="field-head">
+                <span>Saturation</span>
+                <output id="saturationVal">1.10</output>
+              </div>
+              <input id="saturationSlider" type="range" min="0" max="2.5" step="0.05" value="1.1" />
+            </label>
+          </div>
+
+          <div class="panel-group">
+            <h2 class="group-title">Dithering &amp; Edges</h2>
+
+            <label class="field">
+              <span>Dithering Algorithm</span>
+              <select id="ditherSelect">
+                <option value="none" selected>None (Clean)</option>
+                <option value="bayer">Bayer 4×4 (Flicker-free)</option>
+                <option value="floyd">Floyd–Steinberg (Detailed)</option>
+              </select>
+            </label>
+
+            <label class="field">
+              <span>Sobel Edge Detection</span>
+              <select id="edgeModeSelect">
+                <option value="off" selected>Off</option>
+                <option value="overlay">Overlay on ASCII</option>
+                <option value="edges">Edges Only (Wireframe)</option>
+              </select>
+            </label>
+
+            <label class="field" id="edgeThresholdField">
+              <div class="field-head">
+                <span>Edge Sensitivity</span>
+                <output id="edgeThresholdVal">0.28</output>
+              </div>
+              <input id="edgeThresholdSlider" type="range" min="0.06" max="0.8" step="0.02" value="0.28" />
+            </label>
+          </div>
+        </div>
+
+        <!-- TAB: EXPORT -->
+        <div id="tab-export" class="tab-pane" role="tabpanel">
+          <div class="panel-group">
+            <h2 class="group-title">Video &amp; Animation</h2>
+            <div class="export-actions">
+              <button id="exportVideoBtn" class="btn btn-primary btn-block" disabled>
+                Export Video (.webm)
+              </button>
+              <button id="exportHtmlBtn" class="btn btn-secondary btn-block" disabled>
+                Export Standalone Player (.html)
+              </button>
+              <button id="exportTextLogBtn" class="btn btn-ghost btn-block" disabled>
+                Export All Frames (.txt)
+              </button>
+            </div>
+            <p class="panel-note">
+              Video export records your ASCII output once from start to end (with audio when supported by your browser). For webcam, click <strong>Stop</strong> in the banner when finished.
+            </p>
+          </div>
+
+          <div class="panel-group">
+            <h2 class="group-title">Current Frame</h2>
+            <div class="export-row">
+              <button id="downloadPngBtn" class="btn btn-secondary" disabled>Save PNG</button>
+              <button id="downloadTxtBtn" class="btn btn-secondary" disabled>Save TXT</button>
+            </div>
+            <button id="copyTxtBtn" class="btn btn-ghost btn-block" disabled>
+              Copy ASCII to Clipboard
+            </button>
+          </div>
+
+          <div class="panel-group">
+            <h2 class="group-title">Tip</h2>
+            <p class="panel-note">
+              Lower <strong>Resolution</strong> to 70–90 columns before exporting a standalone HTML player so files stay lightweight and shareable.
+            </p>
+          </div>
+        </div>
+
+        <div class="panel-footer">
+          <button id="resetBtn" class="btn btn-ghost btn-block btn-sm">Reset All Settings</button>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Keyboard Shortcuts Modal -->
+  <div id="shortcutsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="shortcutsTitle">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 id="shortcutsTitle">Keyboard Shortcuts</h2>
+        <button id="closeShortcutsBtn" class="icon-btn" aria-label="Close modal">✕</button>
+      </div>
+      <div class="shortcut-list">
+        <div><kbd>Space</kbd><span>Play / Pause</span></div>
+        <div><kbd>←</kbd> / <kbd>→</kbd><span>Seek ±5 seconds</span></div>
+        <div><kbd>,</kbd> / <kbd>.</kbd><span>Step frame backward / forward</span></div>
+        <div><kbd>M</kbd><span>Mute / Unmute audio</span></div>
+        <div><kbd>F</kbd><span>Toggle fullscreen</span></div>
+        <div><kbd>S</kbd><span>Toggle split compare view</span></div>
+        <div><kbd>?</kbd><span>Show / hide this guide</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast notification -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <!-- Hidden media & sampling elements -->
+  <video id="sourceVideo" playsinline hidden></video>
+  <canvas id="sampleCanvas" hidden></canvas>
+  <canvas id="demoCanvas" width="320" height="180" hidden></canvas>
+
+  <script src="src/js/presets.js" defer></script>
+  <script src="src/js/engine.js" defer></script>
+  <script src="src/js/exporters.js" defer></script>
+  <script src="src/js/app.js" defer></script>
+</body>
+</html>
